@@ -9,7 +9,7 @@
 
     OrganizationalUnits = @(
         @{ Name = 'Corp'; Path = ''; Description = 'Root Enterprise OU' }
-        
+
         # Administrative Tiering Structure
         @{ Name = 'Tier0'; Path = 'OU=Corp'; Description = 'Tier 0 Control Plane' }
         @{ Name = 'Admins'; Path = 'OU=Tier0,OU=Corp'; Description = 'Tier 0 Administrator Accounts' }

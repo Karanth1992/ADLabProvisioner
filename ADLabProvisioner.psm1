@@ -1,5 +1,7 @@
-$Private = Get-ChildItem -Path "$PSScriptRoot\Private" -Filter '*.ps1' -ErrorAction SilentlyContinue
-foreach ($file in $Private) { . $file.FullName }
+$privateFiles = @(Get-ChildItem -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'Private') -Filter '*.ps1' -File -ErrorAction Stop)
+foreach ($file in $privateFiles) { . $file.FullName }
 
-$Public = Get-ChildItem -Path "$PSScriptRoot\Public" -Filter '*.ps1' -ErrorAction SilentlyContinue
-foreach ($file in $Public) { . $file.FullName }
+$publicFiles = @(Get-ChildItem -LiteralPath (Join-Path -Path $PSScriptRoot -ChildPath 'Public') -Filter '*.ps1' -File -ErrorAction Stop)
+foreach ($file in $publicFiles) { . $file.FullName }
+
+Export-ModuleMember -Function $publicFiles.BaseName
