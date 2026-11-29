@@ -402,6 +402,25 @@ Describe 'Test-ADLabCompliance' {
         @($results | Where-Object { $_.ObjectType -eq 'UserAccount' -and $_.Status -eq 'Missing' }).Count | Should -Be 3
     }
 
+    It 'reports a GPO link as Missing, not Failed, when its target OU does not exist' {
+        Set-EmptyDomainMock
+        Mock -ModuleName ADLabProvisioner Get-GPInheritance { throw 'There is no such object on the server.' }
+        $results = @(Test-ADLabCompliance -ConfigPath $script:SampleConfigPath)
+        $link = $results | Where-Object { $_.ObjectType -eq 'GPOLink' -and $_.Name -eq 'GPO-Tier0-Logon-Restrictions' }
+        $link.Status | Should -Be 'Missing'
+        $link.Detail | Should -Be 'Target OU not found.'
+    }
+
+    It 'reports a GPO link as Missing when the GPO does not exist' {
+        Set-CompliantDomainMock
+        Mock -ModuleName ADLabProvisioner Get-GPO { @([pscustomobject]@{ DisplayName = 'Default Domain Policy'; Id = [guid]'31b2f340-016d-11d2-945f-00c04fb984f9' }) }
+        $results = @(Test-ADLabCompliance -ConfigPath $script:SampleConfigPath)
+        $link = $results | Where-Object { $_.ObjectType -eq 'GPOLink' -and $_.Name -eq 'GPO-Tier0-Logon-Restrictions' }
+        $link.Status | Should -Be 'Missing'
+        $link.Detail | Should -Be 'GPO not found in the domain.'
+        ($results | Where-Object { $_.ObjectType -eq 'GPOLink' -and $_.Name -eq 'Default Domain Policy' }).Status | Should -Be 'Compliant'
+    }
+
     It 'detects location, membership, scope and subnet drift' {
         Set-CompliantDomainMock
         Mock -ModuleName ADLabProvisioner Get-ADGroup {

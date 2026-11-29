@@ -224,8 +224,12 @@ function Test-ADLabCompliance {
                     $siteQuery = $adParams.Clone()
                     $siteQuery['Filter'] = "Name -eq '$(ConvertTo-ADLPFilterValue $siteName)'"
                     $siteExists = @(Get-ADReplicationSite @siteQuery -ErrorAction Stop).Count -gt 0
-                    $status = if ($siteExists) { 'Compliant' } else { 'Missing' }
-                    $results.Add((New-ADLPComplianceResult -ObjectType 'ADSite' -Name $siteName -TargetDN $siteDn -Status $status -ActualDN $(if ($siteExists) { $siteDn } else { '' })))
+                    if ($siteExists) {
+                        $results.Add((New-ADLPComplianceResult -ObjectType 'ADSite' -Name $siteName -TargetDN $siteDn -Status 'Compliant' -ActualDN $siteDn))
+                    }
+                    else {
+                        $results.Add((New-ADLPComplianceResult -ObjectType 'ADSite' -Name $siteName -TargetDN $siteDn -Status 'Missing' -Detail 'Site not found.'))
+                    }
                 }
                 catch {
                     $results.Add((New-ADLPComplianceResult -ObjectType 'ADSite' -Name $siteName -TargetDN $siteDn -Status 'Failed' -Detail $_.Exception.Message))
@@ -287,12 +291,37 @@ function Test-ADLabCompliance {
             $gpParams = @{ Domain = $dnsRoot }
             if ($Server) { $gpParams['Server'] = $Server }
 
+            # GPO inventory for the existence check. If it cannot be read, each link still gets a
+            # result: the inheritance lookup below reports its own outcome or failure.
+            $allGpos = $null
+            try {
+                $allGpos = @(Get-GPO -All @gpParams -ErrorAction Stop)
+            }
+            catch {
+                Write-Warning "Could not enumerate GPOs; GPO existence is not checked separately: $($_.Exception.Message)"
+            }
+
+            # Target OUs already reported Missing above; Get-GPInheritance would only throw an LDAP error.
+            $missingOuDns = New-Object -TypeName 'System.Collections.Generic.HashSet[string]' -ArgumentList ([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($row in $results) {
+                if ($row.ObjectType -eq 'OrganizationalUnit' -and $row.Status -eq 'Missing') { [void]$missingOuDns.Add([string]$row.TargetDN) }
+            }
+
             foreach ($gpoLink in $gpoList) {
                 $gpoName    = [string](Get-ADLPValue $gpoLink 'GPOName' '')
                 $targetPath = Get-ADLPChildDn -RelativePath (Get-ADLPValue $gpoLink 'TargetOU' '') -DomainDn $domainDn
                 try {
                     $wantEnabled  = ConvertTo-ADLPBoolean (Get-ADLPValue $gpoLink 'LinkEnabled' 'Yes') 'LinkEnabled'
                     $wantEnforced = ConvertTo-ADLPBoolean (Get-ADLPValue $gpoLink 'Enforced' 'No') 'Enforced'
+
+                    if ($null -ne $allGpos -and @($allGpos | Where-Object { $_.DisplayName -eq $gpoName }).Count -eq 0) {
+                        $results.Add((New-ADLPComplianceResult -ObjectType 'GPOLink' -Name $gpoName -TargetDN $targetPath -Status 'Missing' -Detail 'GPO not found in the domain.'))
+                        continue
+                    }
+                    if ($missingOuDns.Contains($targetPath)) {
+                        $results.Add((New-ADLPComplianceResult -ObjectType 'GPOLink' -Name $gpoName -TargetDN $targetPath -Status 'Missing' -Detail 'Target OU not found.'))
+                        continue
+                    }
 
                     $inheritance = Get-GPInheritance -Target $targetPath @gpParams -ErrorAction Stop
                     $link = @(Get-ADLPPropertyValue $inheritance 'GpoLinks') | Where-Object { $null -ne $_ -and $_.DisplayName -eq $gpoName } | Select-Object -First 1
